@@ -474,3 +474,66 @@ def jmda_mix(xa, xb):
 AUGS.update({
     'OCC': occ_parts, 'A4+OCC': lambda x: occ_parts(a4_generic(x)),
 })
+
+
+# ----------------------------------------------------------------------------- revision: sensitivity of Eq. (2)
+def _ffill_bfill(mid, v):
+    """Per-frame origin: frames without a valid reference copy the nearest valid frame (forward, then backward)."""
+    out = mid.copy()
+    idx = np.where(v)[0]
+    if len(idx) == 0:
+        return out
+    pos = np.searchsorted(idx, np.arange(len(mid)), side='right') - 1
+    pos = np.clip(pos, 0, len(idx) - 1)
+    nxt = np.clip(np.searchsorted(idx, np.arange(len(mid))), 0, len(idx) - 1)
+    use = np.where(np.arange(len(mid)) < idx[0], nxt, pos)
+    return mid[idx[use]]
+
+
+def u5_param(x, k=3.0, origin='first', ref='sho', thr=0.03, minv=2):
+    """Body reference of Eq. (2) with its parameters exposed (defaults = u5_upper_norm):
+    k = scale in reference widths; origin = 'first' (first valid frame), 'median' (median over valid frames) or
+    'frame' (every frame, gaps filled from the nearest valid frame); ref = 'sho' (shoulders) or 'hip' (hips);
+    thr = minimum reference width (box heights); minv = minimum number of valid frames."""
+    a, b = (LSHO, RSHO) if ref == 'sho' else (LHIP, RHIP)
+    v = _valid(x[:, a]) & _valid(x[:, b])
+    if v.sum() < minv or v.sum() == 0:
+        return x
+    mid_all = (x[:, a, :2] + x[:, b, :2]) / 2
+    sw = np.median(np.linalg.norm(x[v, a, :2] - x[v, b, :2], axis=1))
+    if sw < thr:
+        return x
+    if origin == 'first':
+        o = mid_all[v][0][None, None]
+    elif origin == 'median':
+        o = np.median(mid_all[v], 0)[None, None]
+    else:
+        o = _ffill_bfill(mid_all, v)[:, None]
+    s = 1.0 / (k * sw)
+    vv = _valid(x)
+    x[..., :2] = np.where(vv[..., None], (x[..., :2] - o) * s, 0)
+    return x
+
+
+U5_VARIANTS = {                                   # flag -> parameters of u5_param
+    'U5': {}, 'U5k2': dict(k=2.0), 'U5k4': dict(k=4.0), 'U5om': dict(origin='median'), 'U5of': dict(origin='frame'),
+    'U5hip': dict(ref='hip'), 'U5t1': dict(thr=0.01), 'U5t5': dict(thr=0.05), 'U5v1': dict(minv=1), 'U5v5': dict(minv=5),
+}
+
+
+# ----------------------------------------------------------------------------- revision: bone stream (2s-AGCN style)
+_EDGES = [(0, 1), (0, 2), (1, 3), (2, 4), (0, 5), (0, 6), (5, 7), (7, 9), (6, 8), (8, 10),
+          (5, 11), (6, 12), (11, 13), (13, 15), (12, 14), (14, 16)]
+_PARENT = {c: p for p, c in _EDGES}               # tree rooted at the nose
+
+
+def bone(x):
+    """Bone vectors: joint minus its parent in a tree rooted at the nose (root bone = 0);
+    confidence = min of the two joints, zero if either is missing."""
+    out = np.zeros_like(x)
+    for c, p in _PARENT.items():
+        ok = _valid(x[:, c]) & _valid(x[:, p])
+        out[:, c, :2] = np.where(ok[:, None], x[:, c, :2] - x[:, p, :2], 0)
+        out[:, c, 2] = np.where(ok, np.minimum(x[:, c, 2], x[:, p, 2]), 0)
+    out[:, 0, 2] = x[:, 0, 2]
+    return out

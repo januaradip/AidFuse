@@ -28,12 +28,18 @@ from carr import skeleton as SK                # noqa: E402
 MODELS = ['ST-GCN', 'ST-GCN++', 'CTR-GCN', 'PoseC3D']
 SPLITS = ['CS1', 'CS2', 'CS3', 'CS4', 'CL1', 'CL2', 'CL3', 'CL4', 'CG']
 
+class _ByBase(dict):
+    """Per-model settings; 'CTR-GCN~feat' (revision fusion models) falls back to 'CTR-GCN'."""
+    def __missing__(self, key):
+        return dict.__getitem__(self, key.split('~')[0])
+
+
 CFG = dict(
     WIN=64, STRIDE=32,                         # windows as in the CARR benchmark
     EPOCHS=60, PATIENCE=12, WARMUP=3, WD=1e-4, WORKERS=2,
-    BATCH={'ST-GCN': 64, 'ST-GCN++': 64, 'CTR-GCN': 64, 'PoseC3D': 32},
-    ACCUM={'ST-GCN': 1, 'ST-GCN++': 1, 'CTR-GCN': 1, 'PoseC3D': 2},     # PoseC3D: effective batch 64
-    LR={'ST-GCN': 1e-3, 'ST-GCN++': 1e-3, 'CTR-GCN': 1e-3, 'PoseC3D': 1e-3},
+    BATCH=_ByBase({'InfoGCN': 64, 'SkateFormer': 64, 'ST-GCN': 64, 'ST-GCN++': 64, 'CTR-GCN': 64, 'PoseC3D': 32}),
+    ACCUM=_ByBase({'InfoGCN': 1, 'SkateFormer': 1, 'ST-GCN': 1, 'ST-GCN++': 1, 'CTR-GCN': 1, 'PoseC3D': 2}),     # PoseC3D: effective batch 64
+    LR=_ByBase({'InfoGCN': 1e-3, 'SkateFormer': 1e-3, 'ST-GCN': 1e-3, 'ST-GCN++': 1e-3, 'CTR-GCN': 1e-3, 'PoseC3D': 1e-3}),
     HM_SIZE=56, HM_SIGMA=0.6, HM_RANGE=0.75, HM_FRAMES=32,              # PoseC3D heatmap volumes
 )
 
@@ -94,15 +100,17 @@ except ImportError:
     _AG, AUGS = None, {'A0': lambda x: x}
 
 
-FLAGS = ('U5', 'C1', 'C2', 'ASM', 'MIX')       # representation / dataset-level parts of a variant name
+FLAGS = ('U5', 'C1', 'C2', 'ASM', 'MIX', 'BONE', 'DUAL')   # representation / dataset-level parts of a variant name
+U5V = dict(getattr(_AG, 'U5_VARIANTS', {'U5': {}})) if _AG else {'U5': {}}   # body-reference variants (revision R2)
 _FILLED = {}                                    # C2-filled sequences, computed once per process and sequence dict
 
 
 def parse_aug(name):
     """'A4+C1+C2' -> ('A4', {'C1', 'C2'}); 'U+U5' -> ('U', {'U5'}); 'U5' alone -> ('A0', {'U5'})."""
     parts = name.split('+')
-    flags = {p for p in parts if p in FLAGS}
-    rest = '+'.join(p for p in parts if p not in FLAGS) or 'A0'
+    isflag = lambda p: p in FLAGS or p in U5V
+    flags = {p for p in parts if isflag(p)}
+    rest = '+'.join(p for p in parts if not isflag(p)) or 'A0'
     return rest, flags
 
 
@@ -140,10 +148,15 @@ class SkelDS:
             x = self.aug(base_aug(x))
             if self.rate is not None:
                 x = _AG.asm_mask(x, self.rate)
+        if 'DUAL' in self.flags:                      # box and body reference of the same window, 6 channels
+            return np.concatenate([x, _AG.u5_param(x.copy())], -1)
+        u5 = [f for f in self.flags if f in U5V]
         if 'C1' in self.flags:
             x = _AG.c1_body_norm(x)
-        elif 'U5' in self.flags:
-            x = _AG.u5_upper_norm(x)
+        elif u5:
+            x = _AG.u5_param(x, **U5V[u5[0]]) if hasattr(_AG, 'u5_param') else _AG.u5_upper_norm(x)
+        if 'BONE' in self.flags:
+            x = _AG.bone(x)
         return x
 
     def __getitem__(self, i):
@@ -166,8 +179,66 @@ class SkelDS:
 
 # =============================================================================== models
 def build(name):
+    if '~' in name:
+        return build_fusion(*name.split('~'))
+    return _build(name)
+
+
+def build_fusion(base, kind):
+    """Revision R2-8: fusion of the box and the body reference inside one network (input: 6 channels, box then body).
+    early: one backbone on the 6-channel input; feat: two backbones, pooled features concatenated;
+    att: two backbones, features weighted by a sample-wise softmax gate. Trained end-to-end with one loss."""
     import torch
     import torch.nn as nn
+
+    def widen(net, cin):
+        bn = net.bn
+        net.bn = type(bn)(C=cin)
+        b0 = net.blocks[0]
+        net.blocks[0] = type(b0)(cin, 64, 1, False)
+        return net
+
+    def feats(net, x):
+        x = net.bn(x)
+        for b in net.blocks:
+            x = b(x)
+        return x.mean((2, 3))
+
+    if kind == 'early':
+        return widen(_build(base), 6)
+
+    class TwoBranch(nn.Module):
+        def __init__(s):
+            super().__init__()
+            s.fb, s.fu = _build(base), _build(base)
+            for n in (s.fb, s.fu):
+                n.fc = nn.Identity()
+            d = 256
+            if kind == 'att':
+                s.gate = nn.Sequential(nn.Linear(2 * d, d // 4), nn.ReLU(inplace=True), nn.Linear(d // 4, 2))
+            s.drop = nn.Dropout(0.1)
+            s.fc = nn.Linear(2 * d if kind == 'feat' else d, 6)      # registered last: build_k replaces it
+
+        def forward(s, x):
+            a, b = feats(s.fb, x[:, :3]), feats(s.fu, x[:, 3:])
+            if kind == 'feat':
+                h = torch.cat([a, b], 1)
+            else:
+                w = torch.softmax(s.gate(torch.cat([a, b], 1)), 1)
+                h = w[:, :1] * a + w[:, 1:] * b
+            return s.fc(s.drop(h))
+
+    if kind not in ('feat', 'att'):
+        raise ValueError(kind)
+    return TwoBranch()
+
+
+def _build(name):
+    import torch
+    import torch.nn as nn
+    if name in ('InfoGCN', 'SkateFormer'):            # revision E3: recent backbones (maa_ext.py)
+        import maa_ext
+        return maa_ext.build(name)
     if name in ('ST-GCN', 'CTR-GCN'):
         return SK.build_model(name)
 
