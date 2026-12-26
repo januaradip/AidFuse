@@ -12,6 +12,9 @@ Output: CSV files in --out.
   noninferiority.csv  subjects without aids, 90% CI, margins 1, 2 and 5 points (Tables S6 and S16)
   control_JB.csv      AidFuse-JB against four box-frame networks of equal cost (Table S22)
   regret.csv          regret over 21 settings (Table S12; learned weights and stacking are computed in aidfuse/maa_rev.py)
+  levels.csv          video macro-F1 of every configuration, mean and SD over seeds (Tables 3 and 5, Tables S3 and S9; learned
+                      weights, stacking and the single-network variants are computed in aidfuse/maa_rev.py)
+  average_difference.csv  difference averaged over the 21 settings, with shared videos resampled together (Section 5.8, Table S12)
   gee.csv             logistic GEE clustered by participant, bias-reduced errors, t with 14 d.f. (Table S13)
 
 Bootstrap limits vary slightly with the random seed and the number of resamples (--B, --B2).
@@ -193,6 +196,65 @@ def regret(R):
     return T.groupby('config').regret.agg(settings='size', mean='mean', max='max', wins=lambda r: int((r < 1e-9).sum())).sort_values('mean')
 
 
+SETTINGS = [('CS', 'all'), ('CS', 'dis'), ('CL', 'all'), ('CL', 'dis'), ('CG', 'all'), ('SZ', 'dis'), ('SZ', 'nondis')]
+
+
+def levels(R):
+    rows = []
+    for pr, sub in SETTINGS:
+        for m in MODELS:
+            for c in CONFIG:
+                a = R.get(c, m, pr, sub)
+                v = [macro_f1(y, p, a['K']) for y, p in zip(a['Y'], a['P'])]
+                rows.append(dict(protocol=pr, subset=sub, model=m, config=c, seeds=len(v), f1=np.mean(v), sd=np.std(v, ddof=1)))
+    return pd.DataFrame(rows)
+
+
+def weighted_f1(y, p, w, K):
+    cm = np.bincount(y * K + p, weights=w, minlength=K * K).reshape(K, K)
+    tp = np.diag(cm)
+    d = cm.sum(0) + cm.sum(1)
+    return 100 * (2 * tp[d > 0] / d[d > 0]).mean()
+
+
+def average_difference(R, c1, c2, B, rng, hierarchical=False):
+    """c2 - c1 averaged over all settings. A CARR video keeps the same weight in every protocol of a resample."""
+    A = {(p, s, m): (R.get(c1, m, p, s), R.get(c2, m, p, s)) for p, s in SETTINGS for m in MODELS}
+    pools = {}
+    for D in ('CARR', 'SZ'):
+        own = {}
+        for k, (a, _) in A.items():
+            if (k[0] == 'SZ') == (D == 'SZ'):
+                own.update(zip(a['v'], a['o']))
+        v = np.array(sorted(own))
+        pools[D] = v, np.array([own[x] for x in v])
+    pool = {k: 'SZ' if k[0] == 'SZ' else 'CARR' for k in A}
+    ix = {k: np.searchsorted(pools[pool[k]][0], a['v']) for k, (a, _) in A.items()}
+    sub = np.array([k[0] != 'SZ' and k[1] == 'dis' for k in A])                    # subsets of CS and CL
+    point = np.array([f1(b) - f1(a) for a, b in A.values()])
+    out = np.empty((B, 2))
+    for t in range(B):
+        w = {}
+        for D, (v, o) in pools.items():
+            if hierarchical:
+                w[D] = np.zeros(len(v))
+                for x in rng.choice(np.unique(o), len(np.unique(o))):
+                    i = np.where(o == x)[0]
+                    np.add.at(w[D], rng.choice(i, len(i)), 1)
+            else:
+                w[D] = np.bincount(rng.integers(0, len(v), len(v)), minlength=len(v)).astype(float)
+        d = []
+        for k, (a, b) in A.items():
+            q = w[pool[k]][ix[k]]
+            d.append(np.nan if q.sum() == 0 else np.mean([weighted_f1(b['Y'][s], b['P'][s], q, b['K'])
+                                                          - weighted_f1(a['Y'][s], a['P'][s], q, a['K']) for s in range(len(a['Y']))]))
+        d = np.array(d)
+        out[t] = np.nanmean(d), np.nanmean(d[~sub])
+    lo, hi = np.nanpercentile(out, [2.5, 97.5], axis=0)
+    return [dict(control=c1, config=c2, resampled='participants' if hierarchical else 'videos', settings=n, diff=x, lo=l, hi=h)
+            for n, x, l, h in zip((21, 15), (point.mean(), point[~sub].mean()), lo, hi)]
+
+
 def gee(R, pose_csv):
     import statsmodels.api as sm
     import statsmodels.formula.api as smf
@@ -231,6 +293,9 @@ if __name__ == '__main__':
     noninferiority(R, B2, rng).round(4).to_csv(f'{A.out}/noninferiority.csv', index=False)
     control(R, B2, rng).round(4).to_csv(f'{A.out}/control_JB.csv', index=False)
     regret(R).round(3).to_csv(f'{A.out}/regret.csv')
+    levels(R).round(2).to_csv(f'{A.out}/levels.csv', index=False)
+    pd.DataFrame(sum([average_difference(R, a, b, B2, rng, h) for a, b in (('Joint+bone box (4)', 'AidFuse-JB'), ('AidFuse-J', 'Body+body'))
+                      for h in (False, True)], [])).round(3).to_csv(f'{A.out}/average_difference.csv', index=False)
     if A.pose:
         gee(R, A.pose).round(4).to_csv(f'{A.out}/gee.csv')
     print('written to', A.out)
