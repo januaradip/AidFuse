@@ -91,6 +91,8 @@ python analysis/statistics_aidfuse.py --runs /path/to/MyDrive/CARR/maa/runs --po
 | `noninferiority.csv` | non-inferiority for subjects without aids, margins of 1, 2 and 5 points | Tables S6, S16 |
 | `control_JB.csv` | AidFuse-JB against four box-frame networks of equal cost | Table S22 |
 | `regret.csv` | mean and maximum regret over 21 settings (without the learned fusion rules) | Table S12 |
+| `levels.csv` | macro-F1 (mean and SD over seeds) of every configuration, protocol and subset | Tables 3 and 5; Tables S3, S9 |
+| `average_difference.csv` | average difference over the 21 settings with bootstrap intervals (AidFuse-JB against four box-frame networks; body + body against AidFuse-J) | Section 5.8; Table S12 |
 | `gee.csv` | logistic model of a correct prediction, clustered by participant, small-sample correction | Table S13 |
 
 Bootstrap limits can differ from the paper by a few tenths of a point, and adjusted p-values depend on the number of tests that are corrected together (the paper corrects a larger family of secondary tests than this script). One result lies at its threshold: non-inferiority of AidFuse-JB on SAFER with CTR-GCN (lower bound −2.02 with 40,000 resamples, margin −2); the paper does not claim it. The primary set was fixed during the revision of the paper and is not a pre-registration. Fusion rules with learned weights are in `aidfuse/maa_rev.py`.
