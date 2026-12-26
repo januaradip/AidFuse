@@ -7,8 +7,8 @@ Output: CSV files in --out.
     python statistics_aidfuse.py --runs /path/to/maa/runs --pose pose_quality_video.csv --out results
 
   primary.csv         12 primary comparisons with A4: paired bootstrap over videos, Holm-Bonferroni, hierarchical bootstrap over
-                      participants/videos/seeds, sign test over the aid users under CG (Table 4, Tables S4, S16 and S24)
-  secondary_bh.csv    other methods against A4, Benjamini-Hochberg (Table 3; the paper corrects a larger family of tests)
+                      participants/videos/seeds, sign test over the aid users under CG (Table 4, Tables S4, S16, S24, S28 and S32)
+  secondary_bh.csv    other methods against A4, Benjamini-Hochberg (Table 3, Table S29; the paper corrects a larger family of tests)
   noninferiority.csv  subjects without aids, 90% CI, margins 1, 2 and 5 points (Tables S6, S16 and S27)
   control_JB.csv      AidFuse-JB against four box-frame networks of equal cost (Table S22)
   regret.csv          regret over 21 settings (Table S12; learned weights and stacking are computed in aidfuse/maa_rev.py)
@@ -137,7 +137,7 @@ def sign_test(a, b):
 
 def primary(R, B, rng):
     out = []
-    for cfg in ('AidFuse-J', 'AidFuse-JB', 'Joint+bone box (2)', 'Joint+bone box (4)'):
+    for cfg in ('AidFuse-J', 'AidFuse-JB', 'Joint+bone box (2)', 'Joint+bone body (2)', 'Box+box', 'Body+body', 'Joint+bone box (4)'):
         rows = []
         for prot, sub in [c for c in CELLS if c != ('SZ', 'nondis')]:
             for m in MODELS:
@@ -149,6 +149,8 @@ def primary(R, B, rng):
                                  sign=s[0], sign_p=s[1]))
         T = pd.DataFrame(rows)
         T['p_holm'] = holm(T.p)
+        c = T.protocol != 'SZ'
+        T.loc[c, 'p_holm_carr'] = holm(T.p[c])               # nine CARR tests only (Table S28)
         out.append(T)
     return pd.concat(out)
 
