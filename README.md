@@ -65,9 +65,10 @@ Table and figure numbers refer to the revised manuscript and its Supplementary M
 | `MAA_R4_frame_buram` | frames from the anonymized (blurred) release for the qualitative figure (Fig. 3) |
 | `MAA_R5_benchmark_biaya` | end-to-end cost: pose estimation, normalization, networks, fusion; 1/3/5 persons; T4 and one CPU thread (Section 5.13; Table S18) |
 | `MAA_R6_backbone_modern` | InfoGCN and SkateFormer with A4, body reference and AidFuse; InfoGCN is trained with cross-entropy only (Section 5.11; Table S19) |
+| `MAA_R8_waktu_AidFuseJB` | time of one, two and four networks (AidFuse-JB) in the same pipeline (Section 5.13; Table S18) |
 | `MAA_R7_lintas_dataset` | cross-dataset transfer SAFER ⇄ CARR (Section 5.3; Table S20) |
 
-The notebooks are designed for Google Colab: open the same notebook in several sessions and use *Run all*; units of work are shared through lock files on Google Drive, and interrupted units resume from their checkpoint. Each notebook writes its own copy of the modules (`%%writefile`), exactly as used for the reported runs. Notebook text is partly in Indonesian.
+The notebooks are designed for Google Colab: open the same notebook in several sessions and use *Run all*; units of work are shared through lock files on Google Drive, and interrupted units resume from their checkpoint. Each notebook writes its own copy of the modules (`%%writefile`), exactly as used for the reported runs (including a comment in `u5_upper_norm` that calls three shoulder widths "about the box height"; the measured ratio is 5.6, see the paper). Notebook text is partly in Indonesian.
 
 ## Requirements and data
 
@@ -78,21 +79,23 @@ The notebooks are designed for Google Colab: open the same notebook in several s
 
 ## Statistical analyses
 
-`analysis/statistics_aidfuse.py` recomputes the tests of the paper from the per-video predictions written by the notebooks (`video_probs.npz`); no training or GPU is needed.
+`analysis/statistics_aidfuse.py` recomputes the tests of the paper from per-video predictions; no training or GPU is needed. The predictions on CARR of all configurations used in these tests are in `analysis/predictions/` (class probabilities rounded to five decimals; unzip both archives into one folder). Access to SAFER-Activities is granted by its authors on request, so the predictions on SAFER are not redistributed here: they are written by the `MAA_S9*` and `MAA_R1` notebooks (`video_probs.npz`) and are available from the authors for users with access to the dataset. Without them, the script runs on CARR only (Holm over 9 instead of 12 tests).
 
 ```bash
-python analysis/statistics_aidfuse.py --runs /path/to/MyDrive/CARR/maa/runs --pose pose_quality_video.csv --out results
+for f in analysis/predictions/*.zip; do unzip -q "$f" -d runs; done
+python analysis/statistics_aidfuse.py --runs runs --pose analysis/predictions/pose_quality_video.csv --out results
 ```
 
 | Output | Analysis | Paper |
 |---|---|---|
-| `primary.csv` | 12 primary comparisons with A4 for AidFuse-J and AidFuse-JB: paired bootstrap over videos (5,000 resamples), Holm–Bonferroni, hierarchical bootstrap over participants, sign test | Table 4; Tables S4, S16 |
+| `primary.csv` | 12 comparisons with A4 for AidFuse-J, AidFuse-JB and the joint + bone controls in the box frame: paired bootstrap over videos (5,000 resamples), Holm–Bonferroni, hierarchical bootstrap over participants, sign test | Table 4; Tables S4, S16, S24 |
 | `secondary_bh.csv` | comparison methods and single-frame configurations against A4, Benjamini–Hochberg | Table 3 |
-| `noninferiority.csv` | non-inferiority for subjects without aids, margins of 1, 2 and 5 points | Tables S6, S16 |
+| `noninferiority.csv` | non-inferiority for subjects without aids, margins of 1, 2 and 5 points | Tables S6, S16, S27 |
 | `control_JB.csv` | AidFuse-JB against four box-frame networks of equal cost | Table S22 |
 | `regret.csv` | mean and maximum regret over 21 settings (without the learned fusion rules) | Table S12 |
 | `levels.csv` | macro-F1 (mean and SD over seeds) of every configuration, protocol and subset | Tables 3 and 5; Tables S3, S9 |
 | `average_difference.csv` | average difference over the 21 settings with bootstrap intervals (AidFuse-JB against four box-frame networks; body + body against AidFuse-J) | Section 5.8; Table S12 |
+| `error_overlap.csv` | disagreement and error correlation of network pairs | Table S25 |
 | `gee.csv` | logistic model of a correct prediction, clustered by participant, small-sample correction | Table S13 |
 
 Bootstrap limits can differ from the paper by a few tenths of a point, and adjusted p-values depend on the number of tests that are corrected together (the paper corrects a larger family of secondary tests than this script). One result lies at its threshold: non-inferiority of AidFuse-JB on SAFER with CTR-GCN (lower bound −2.02 with 40,000 resamples, margin −2); the paper does not claim it. The primary set was fixed during the revision of the paper and is not a pre-registration. Fusion rules with learned weights are in `aidfuse/maa_rev.py`.
