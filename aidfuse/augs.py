@@ -439,8 +439,9 @@ def occ_parts(x, p=0.5):
 
 
 def asm_mask(x, rate, p=0.5, ratio=0.15):
-    """ASM: adaptive spatial masking (Wang et al., 2023): joints are masked with a probability proportional to how
-    often they are missing in the training data (rate: per-joint missing rate of the training set)."""
+    """ASM: adaptive spatial masking (Chen et al., IJCNN 2025): joints are masked with a probability proportional to how
+    often they are missing in the training data (rate: per-joint missing rate of the training set). On CARR the poses are
+    complete or absent, so all rates are equal and this is uniform random joint masking."""
     if random.random() < p:
         q = np.clip(ratio * rate / max(rate.mean(), 1e-6), 0, 0.6)
         x[:, np.random.rand(17) < q] = 0
