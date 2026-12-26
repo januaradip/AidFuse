@@ -253,7 +253,7 @@ def u_any(x, which=('U1', 'U2', 'U3', 'U4')):
 
 def u5_upper_norm(x):
     """Upper-body-centred normalisation of a whole window: origin = mid-shoulder of the first valid frame,
-    unit = median shoulder width x 3 (about the box height of a standing adult). Falls back to the input."""
+    unit = median shoulder width x 3 (a design choice; the box is about 5.6 shoulder widths high). Falls back to the input."""
     v = _valid(x[:, LSHO]) & _valid(x[:, RSHO])
     if v.sum() < 2:
         return x
