@@ -12,7 +12,7 @@ Fusion specs (late fusion of saved video probabilities; streams 'exp@aug', same 
                   validation videos of the same fold and seed
 Single streams are written 'exp@aug'. A model other than the row's backbone: 'exp@aug@model'.
 """
-import os, glob, json, time
+import os, glob, json, time, importlib
 import numpy as np
 
 import maa
@@ -202,7 +202,18 @@ def learned_weights(root, spec, models, splits, seeds, k=6):
 
 
 # ============================================================================ CARR: hook into maa.compare
-_orig_pooled = maa._pooled
+def _find_orig_pooled():
+    """maa's own _pooled, even after this module was loaded or reloaded before (also by an older version)."""
+    f = maa._pooled
+    while getattr(f, '__module__', maa.__name__) != maa.__name__:
+        f = getattr(f, '_orig', None)
+        if f is None:                                   # a wrapper without a link back: restore maa's original
+            importlib.reload(maa)
+            f = maa._pooled
+    return f
+
+
+_orig_pooled = _find_orig_pooled()
 
 
 def _pooled(P, exp, aug, model, splits, seed):
@@ -220,6 +231,7 @@ def _pooled(P, exp, aug, model, splits, seed):
     return _orig_pooled(P, exp, aug, model, splits, seed)
 
 
+_pooled._orig = _orig_pooled
 maa._pooled = _pooled
 
 
