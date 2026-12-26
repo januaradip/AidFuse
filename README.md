@@ -59,14 +59,15 @@ Table and figure numbers refer to the revised manuscript and its Supplementary M
 | Notebook | Paper |
 |---|---|
 | `MAA_R0_cek_prasyarat` | inventory of existing runs and checkpoints |
-| `MAA_R1_bone_sensitivitas_fusi` | bone streams and AidFuse-JB, sensitivity of Eq. (2), fusion rules and single-network fusion (Sections 5.8 and 5.9; Table 5; Tables S9–S12, S16, S22) |
+| `MAA_R1_bone_sensitivitas_fusi` | bone streams and AidFuse-JB, sensitivity of Eq. (2), fusion rules and single-network fusion (Sections 5.8 and 5.9; Table 5; Tables S9–S12, S16, S22, S30, S31) |
 | `MAA_R2_kumpulkan_hasil_lama` | collects predictions of all earlier runs for the statistical analyses (Table 4; Tables S2–S8, S13–S14, S23) |
-| `MAA_R3_pose_box_deteksi` | RTMPose-m and automatically detected boxes (Section 5.10; Tables S17, S21) |
+| `MAA_R3_pose_box_deteksi` | RTMPose-m and automatically detected boxes (Section 5.10; Tables S17, S21, S33a) |
 | `MAA_R4_frame_buram` | frames from the anonymized (blurred) release for the qualitative figure (Fig. 3) |
 | `MAA_R5_benchmark_biaya` | end-to-end cost: pose estimation, normalization, networks, fusion; 1/3/5 persons; T4 and one CPU thread (Section 5.13; Table S18) |
-| `MAA_R6_backbone_modern` | InfoGCN and SkateFormer with A4, body reference and AidFuse; InfoGCN is trained with cross-entropy only (Section 5.11; Table S19) |
+| `MAA_R6_backbone_modern` | InfoGCN and SkateFormer with A4, body reference and AidFuse; InfoGCN is trained with cross-entropy only (Section 5.11; Tables S19, S33b) |
 | `MAA_R8_waktu_AidFuseJB` | time of one, two and four networks (AidFuse-JB) in the same pipeline (Section 5.13; Table S18) |
-| `MAA_R7_lintas_dataset` | cross-dataset transfer SAFER ⇄ CARR (Section 5.3; Table S20) |
+| `MAA_R7_lintas_dataset` | cross-dataset transfer SAFER ⇄ CARR (Section 5.3; Tables S20, S33c) |
+| `MAA_R9_karakterisasi_SAFER` | segments per class, subjects and durations of the SAFER training, validation and test sets; no training, CPU only (Section 3.1; Tables S1c, S1d) |
 
 The notebooks are designed for Google Colab: open the same notebook in several sessions and use *Run all*; units of work are shared through lock files on Google Drive, and interrupted units resume from their checkpoint. Each notebook writes its own copy of the modules (`%%writefile`), exactly as used for the reported runs (including a comment in `u5_upper_norm` that calls three shoulder widths "about the box height"; the measured ratio is 5.6, see the paper). Notebook text is partly in Indonesian.
 
@@ -88,8 +89,8 @@ python analysis/statistics_aidfuse.py --runs runs --pose analysis/predictions/po
 
 | Output | Analysis | Paper |
 |---|---|---|
-| `primary.csv` | 12 comparisons with A4 for AidFuse-J, AidFuse-JB and the joint + bone controls in the box frame: paired bootstrap over videos (5,000 resamples), Holm–Bonferroni, hierarchical bootstrap over participants, sign test | Table 4; Tables S4, S16, S24 |
-| `secondary_bh.csv` | comparison methods and single-frame configurations against A4, Benjamini–Hochberg | Table 3 |
+| `primary.csv` | 12 comparisons with A4 for AidFuse-J, AidFuse-JB and all controls of equal cost: paired bootstrap over videos (5,000 resamples), Holm–Bonferroni, hierarchical bootstrap over participants, sign test | Table 4; Tables S4, S16, S24, S28, S32 |
+| `secondary_bh.csv` | comparison methods and single-frame configurations against A4, Benjamini–Hochberg | Table 3; Table S29 |
 | `noninferiority.csv` | non-inferiority for subjects without aids, margins of 1, 2 and 5 points | Tables S6, S16, S27 |
 | `control_JB.csv` | AidFuse-JB against four box-frame networks of equal cost | Table S22 |
 | `regret.csv` | mean and maximum regret over 21 settings (without the learned fusion rules) | Table S12 |
