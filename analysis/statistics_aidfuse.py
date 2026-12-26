@@ -7,15 +7,18 @@ Output: CSV files in --out.
     python statistics_aidfuse.py --runs /path/to/maa/runs --pose pose_quality_video.csv --out results
 
   primary.csv         12 primary comparisons with A4: paired bootstrap over videos, Holm-Bonferroni, hierarchical bootstrap over
-                      participants/videos/seeds, sign test over the aid users under CG (Table 4, Tables S4 and S16)
+                      participants/videos/seeds, sign test over the aid users under CG (Table 4, Tables S4, S16 and S24)
   secondary_bh.csv    other methods against A4, Benjamini-Hochberg (Table 3; the paper corrects a larger family of tests)
-  noninferiority.csv  subjects without aids, 90% CI, margins 1, 2 and 5 points (Tables S6 and S16)
+  noninferiority.csv  subjects without aids, 90% CI, margins 1, 2 and 5 points (Tables S6, S16 and S27)
   control_JB.csv      AidFuse-JB against four box-frame networks of equal cost (Table S22)
   regret.csv          regret over 21 settings (Table S12; learned weights and stacking are computed in aidfuse/maa_rev.py)
   levels.csv          video macro-F1 of every configuration, mean and SD over seeds (Tables 3 and 5, Tables S3 and S9; learned
                       weights, stacking and the single-network variants are computed in aidfuse/maa_rev.py)
   average_difference.csv  difference averaged over the 21 settings, with shared videos resampled together (Section 5.8, Table S12)
+  error_overlap.csv   disagreement and correlation of correctness between the two networks of a pair (Table S25)
   gee.csv             logistic GEE clustered by participant, bias-reduced errors, t with 14 d.f. (Table S13)
+
+Without SAFER predictions (runs/S9/...), all analyses are restricted to CARR.
 
 Bootstrap limits vary slightly with the random seed and the number of resamples (--B, --B2).
 """
@@ -134,9 +137,9 @@ def sign_test(a, b):
 
 def primary(R, B, rng):
     out = []
-    for cfg in ('AidFuse-J', 'AidFuse-JB'):
+    for cfg in ('AidFuse-J', 'AidFuse-JB', 'Joint+bone box (2)', 'Joint+bone box (4)'):
         rows = []
-        for prot, sub in CELLS[:4]:
+        for prot, sub in [c for c in CELLS if c != ('SZ', 'nondis')]:
             for m in MODELS:
                 a, b = R.get('A4', m, prot, sub), R.get(cfg, m, prot, sub)
                 d, lo, hi, p = bootstrap(a, b, B, rng)
@@ -152,7 +155,7 @@ def primary(R, B, rng):
 
 def secondary(R, B, rng):
     rows = []
-    for prot, sub in [('CS', 'all'), ('CS', 'dis'), ('CL', 'all'), ('CL', 'dis'), ('CG', 'all'), ('SZ', 'dis'), ('SZ', 'nondis')]:
+    for prot, sub in SETTINGS:
         for m in MODELS:
             a = R.get('A4', m, prot, sub)
             for cfg in ('OCC', 'ASM', 'MIX', 'Body', 'Box+box', 'Body+body'):
@@ -166,10 +169,12 @@ def secondary(R, B, rng):
 def noninferiority(R, B, rng):
     rows = []
     for cfg in ('AidFuse-J', 'AidFuse-JB'):
-        for prot in ('CS', 'CL', 'SZ'):
+        for prot in [p for p in ('CS', 'CL', 'SZ') if (p, 'nondis') in SETTINGS or p != 'SZ']:
             for m in MODELS:
-                d, lo, hi, _ = bootstrap(R.get('A4', m, prot, 'nondis'), R.get(cfg, m, prot, 'nondis'), B, rng, level=90)
-                rows.append(dict(config=cfg, protocol=prot, model=m, diff=d, ci90_lo=lo, ci90_hi=hi,
+                a, b = R.get('A4', m, prot, 'nondis'), R.get(cfg, m, prot, 'nondis')
+                d, lo, hi, _ = bootstrap(a, b, B, rng, level=90)
+                _, hl, hh, _ = bootstrap(a, b, B, rng, hierarchical=True, level=90)
+                rows.append(dict(config=cfg, protocol=prot, model=m, diff=d, ci90_lo=lo, ci90_hi=hi, hier90_lo=hl, hier90_hi=hh,
                                  **{f'noninferior_{k}': lo > -k for k in (1, 2, 5)}))
     return pd.DataFrame(rows)
 
@@ -189,7 +194,7 @@ def control(R, B, rng):
 def regret(R):
     cfgs = [c for c in CONFIG if c not in ('A0', 'OCC', 'ASM', 'MIX')]
     rows = [dict(cell=f'{pr}-{sub}', model=m, config=c, f1=f1(R.get(c, m, pr, sub)))
-            for pr, sub in [('CS', 'all'), ('CS', 'dis'), ('CL', 'all'), ('CL', 'dis'), ('CG', 'all'), ('SZ', 'dis'), ('SZ', 'nondis')]
+            for pr, sub in SETTINGS
             for m in MODELS for c in cfgs]
     T = pd.DataFrame(rows)
     T['regret'] = T.groupby(['cell', 'model']).f1.transform('max') - T.f1
@@ -210,6 +215,23 @@ def levels(R):
     return pd.DataFrame(rows)
 
 
+def error_overlap(R):
+    pairs = {n: CONFIG[c] for n, c in (('box+body', 'AidFuse-J'), ('box+box', 'Box+box'), ('body+body', 'Body+body'),
+                                       ('joint+bone (box)', 'Joint+bone box (2)'))}
+    rows = []
+    for name, spec in pairs.items():
+        for pr, sub in SETTINGS:
+            for m in MODELS:
+                S, v = (3 if pr == 'SZ' else 5), []
+                for s in range(S):
+                    a, b = (R.stream(x, m, pr, s, S) for x in spec[pr == 'SZ'].split('|'))
+                    k = np.ones(len(a['y']), bool) if sub == 'all' else a['g'].astype(str) == sub
+                    pa, pb, y = a['p'].argmax(1)[k], b['p'].argmax(1)[k], a['y'][k]
+                    v.append((100 * (pa != pb).mean(), np.corrcoef(pa == y, pb == y)[0, 1]))
+                rows.append(dict(pair=name, protocol=pr, subset=sub, model=m, disagreement=np.mean([x[0] for x in v]), phi=np.mean([x[1] for x in v])))
+    return pd.DataFrame(rows)
+
+
 def weighted_f1(y, p, w, K):
     cm = np.bincount(y * K + p, weights=w, minlength=K * K).reshape(K, K)
     tp = np.diag(cm)
@@ -221,7 +243,7 @@ def average_difference(R, c1, c2, B, rng, hierarchical=False):
     """c2 - c1 averaged over all settings. A CARR video keeps the same weight in every protocol of a resample."""
     A = {(p, s, m): (R.get(c1, m, p, s), R.get(c2, m, p, s)) for p, s in SETTINGS for m in MODELS}
     pools = {}
-    for D in ('CARR', 'SZ'):
+    for D in sorted({'SZ' if k[0] == 'SZ' else 'CARR' for k in A}):
         own = {}
         for k, (a, _) in A.items():
             if (k[0] == 'SZ') == (D == 'SZ'):
@@ -252,7 +274,7 @@ def average_difference(R, c1, c2, B, rng, hierarchical=False):
         out[t] = np.nanmean(d), np.nanmean(d[~sub])
     lo, hi = np.nanpercentile(out, [2.5, 97.5], axis=0)
     return [dict(control=c1, config=c2, resampled='participants' if hierarchical else 'videos', settings=n, diff=x, lo=l, hi=h)
-            for n, x, l, h in zip((21, 15), (point.mean(), point[~sub].mean()), lo, hi)]
+            for n, x, l, h in zip((len(point), int((~sub).sum())), (point.mean(), point[~sub].mean()), lo, hi)]
 
 
 def gee(R, pose_csv):
@@ -286,6 +308,10 @@ if __name__ == '__main__':
     ap.add_argument('--seed', type=int, default=0)
     A = ap.parse_args()
     os.makedirs(A.out, exist_ok=True)
+    if not os.path.isdir(f'{A.runs}/S9'):
+        print('no SAFER predictions found: CARR only; Holm over 9 instead of 12 tests, averages over 15 instead of 21 settings')
+        CELLS[:] = [c for c in CELLS if c[0] != 'SZ']
+        SETTINGS[:] = [c for c in SETTINGS if c[0] != 'SZ']
     R, rng = Runs(A.runs), np.random.default_rng(A.seed)
     B2 = A.B2
     primary(R, A.B, rng).round(4).to_csv(f'{A.out}/primary.csv', index=False)
@@ -293,6 +319,7 @@ if __name__ == '__main__':
     noninferiority(R, B2, rng).round(4).to_csv(f'{A.out}/noninferiority.csv', index=False)
     control(R, B2, rng).round(4).to_csv(f'{A.out}/control_JB.csv', index=False)
     regret(R).round(3).to_csv(f'{A.out}/regret.csv')
+    error_overlap(R).round(3).to_csv(f'{A.out}/error_overlap.csv', index=False)
     levels(R).round(2).to_csv(f'{A.out}/levels.csv', index=False)
     pd.DataFrame(sum([average_difference(R, a, b, B2, rng, h) for a, b in (('Joint+bone box (4)', 'AidFuse-JB'), ('AidFuse-J', 'Body+body'))
                       for h in (False, True)], [])).round(3).to_csv(f'{A.out}/average_difference.csv', index=False)
