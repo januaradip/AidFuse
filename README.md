@@ -16,8 +16,9 @@ AidFuse trains one skeleton network per stream type and reference frame, with th
 | `aidfuse/maa_ext.py` | wrappers for InfoGCN and SkateFormer (official code) on COCO-17 |
 | `aidfuse/maa_pose.py` | RTMPose-m extraction and detected boxes (YOLOv8m-Pose + ByteTrack) |
 | `aidfuse/maa_xd.py` | cross-dataset transfer SAFER ⇄ CARR (fine-tuning from existing checkpoints) |
+| `analysis/statistics_aidfuse.py` | statistical analyses of the revised paper from the stored predictions (see below) |
 | `notebooks/` | Google Colab notebooks used for all experiments (see below) |
-| `paper/` | scripts that rebuild the tables and figures of the paper from the result CSVs |
+| `paper/` | scripts that built the tables and figures of the original submission from the result CSVs |
 
 ### Names used in the code vs. the paper
 
@@ -27,7 +28,8 @@ AidFuse trains one skeleton network per stream type and reference frame, with th
 | `A4` | standard augmentation (box-referenced stream) |
 | `A4+U5` | body-referenced stream (`U5` = body reference) |
 | `FUSE:S3@A4\|S3b@A4+U5` | **AidFuse-J** (on SAFER: `FUSE:S9@A4\|S9@A4+U5`) |
-| `FUSE:S3@A4\|R1@A4+BONE\|S3b@A4+U5\|R1@A4+U5+BONE` | **AidFuse-JB** (four streams) |
+| `FUSE:S3@A4\|R1@A4+BONE\|S3b@A4+U5\|R1@A4+U5+BONE` | **AidFuse-JB** (four networks) |
+| `FUSE:S3@A4\|R1@A4+BONE\|S3@A4#1\|R1@A4+BONE#1` | joint + bone, box frame, four networks: cost-matched control for AidFuse-JB |
 | `A4+BONE`, `A4+U5+BONE` | bone stream in the box / body frame |
 | `A4+DUAL` (+ `early`/`feat`/`att`) | single network receiving both frames |
 | `A4+U5k2`, `…k4`, `…om`, `…of`, `…hip`, `…t1`, `…t5`, `…v1`, `…v5` | sensitivity variants of Eq. (2) |
@@ -38,41 +40,62 @@ AidFuse trains one skeleton network per stream type and reference frame, with th
 
 ## Experiments (notebooks)
 
+Table and figure numbers refer to the revised manuscript and its Supplementary Material.
+
 | Notebook | Paper |
 |---|---|
-| `MAA_S1_baselines` | A0 baselines (ST-GCN, ST-GCN++, CTR-GCN, PoseC3D), Fig. 1b |
-| `MAA_S2_S8_S10_analisis` | pose quality (Fig. 1a), body proportions, cost (Table 7) |
-| `MAA_S3_augmentasi`, `MAA_S3b_penyempurnaan`, `MAA_S3c_augmentasi_observasi` | A4, body reference, aid-specific simulations (Table 6) |
+| `MAA_S1_baselines` | A0 baselines (ST-GCN, ST-GCN++, CTR-GCN, PoseC3D): Table 3, Table 6, Fig. 2 |
+| `MAA_S2_S8_S10_analisis` | pose quality (Fig. 2a, Table S2a), body proportions, cost (Table 6) |
+| `MAA_S3_augmentasi`, `MAA_S3b_penyempurnaan`, `MAA_S3c_augmentasi_observasi` | A4, body reference, aid-specific simulations (Table S15) |
 | `MAA_S4_ARC` | C1, C2 and OCC / ASM / MIX on CS and CG |
 | `MAA_S6_CL` | A4 and body reference on CL |
 | `MAA_S9_SAFER`, `MAA_S9b_SAFER`, `MAA_S9c_SAFER` | training on SAFER-Activities |
-| `MAA_analisis_fusi` | AidFuse, ensembles and all paired tests on CARR (Tables 2, 4, 5) |
-| `MAA_S9_analisis_SAFER`, `MAA_S9_kontrol_ensemble` | AidFuse and ensembles on SAFER (Table 3) |
-| `MAA_S5_per_alat_bantu` | per aid type (Fig. 3) |
+| `MAA_analisis_fusi` | AidFuse, ensembles and all paired tests on CARR (Tables 3 and 5, Table S14) |
+| `MAA_S9_analisis_SAFER`, `MAA_S9_kontrol_ensemble` | AidFuse and ensembles on SAFER (Tables 3 and 5) |
+| `MAA_S5_per_alat_bantu` | per aid type (Fig. S3) |
 
 ### Revision experiments (round 1)
 
 | Notebook | Paper |
 |---|---|
 | `MAA_R0_cek_prasyarat` | inventory of existing runs and checkpoints |
-| `MAA_R1_bone_sensitivitas_fusi` | bone streams and AidFuse-JB, sensitivity of Eq. (2), fusion rules and single-network fusion (Sections on fusion and sensitivity; Supplementary Tables S9–S12, S16) |
-| `MAA_R2_kumpulkan_hasil_lama` | collects predictions of all earlier runs for the statistical analyses (Supplementary Tables S3–S8, S13–S14) |
-| `MAA_R3_pose_box_deteksi` | RTMPose-m and automatically detected boxes (Section on robustness to the pose estimator) |
-| `MAA_R4_frame_buram` | frames from the anonymized (blurred) release for the qualitative figure |
-| `MAA_R5_benchmark_biaya` | end-to-end cost: pose estimation, normalization, networks, fusion; 1/3/5 persons; T4 and one CPU thread |
-| `MAA_R6_backbone_modern` | InfoGCN and SkateFormer with A4, body reference and AidFuse |
-| `MAA_R7_lintas_dataset` | cross-dataset transfer SAFER ⇄ CARR |
+| `MAA_R1_bone_sensitivitas_fusi` | bone streams and AidFuse-JB, sensitivity of Eq. (2), fusion rules and single-network fusion (Sections 5.8 and 5.9; Table 5; Tables S9–S12, S16, S22) |
+| `MAA_R2_kumpulkan_hasil_lama` | collects predictions of all earlier runs for the statistical analyses (Table 4; Tables S2–S8, S13–S14, S23) |
+| `MAA_R3_pose_box_deteksi` | RTMPose-m and automatically detected boxes (Section 5.10; Tables S17, S21) |
+| `MAA_R4_frame_buram` | frames from the anonymized (blurred) release for the qualitative figure (Fig. 3) |
+| `MAA_R5_benchmark_biaya` | end-to-end cost: pose estimation, normalization, networks, fusion; 1/3/5 persons; T4 and one CPU thread (Section 5.13; Table S18) |
+| `MAA_R6_backbone_modern` | InfoGCN and SkateFormer with A4, body reference and AidFuse; InfoGCN is trained with cross-entropy only (Section 5.11; Table S19) |
+| `MAA_R7_lintas_dataset` | cross-dataset transfer SAFER ⇄ CARR (Section 5.3; Table S20) |
 
 The notebooks are designed for Google Colab: open the same notebook in several sessions and use *Run all*; units of work are shared through lock files on Google Drive, and interrupted units resume from their checkpoint. Each notebook writes its own copy of the modules (`%%writefile`), exactly as used for the reported runs. Notebook text is partly in Indonesian.
 
 ## Requirements and data
 
-* Python 3.10+, PyTorch 2.x, NumPy, pandas, scikit-learn, matplotlib (`requirements.txt`).
+* Python 3.10+, PyTorch 2.x, NumPy, pandas, scikit-learn, matplotlib (`requirements.txt`); SciPy and statsmodels for `analysis/`.
 * The CARR benchmark code (data loading, pose extraction and GCN models) from https://github.com/januaradip/CARR, commit `1193346`; the notebooks clone it automatically.
 * CARR dataset: Harvard Dataverse, https://doi.org/10.7910/DVN/CY24UB (place it under `MyDrive/CARR`).
 * SAFER-Activities: https://huggingface.co/datasets/SAFER-Activities/SAFER-Activities (CC BY-NC-SA 4.0; request access on Hugging Face).
 
-## Reproducing the tables and figures
+## Statistical analyses
+
+`analysis/statistics_aidfuse.py` recomputes the tests of the paper from the per-video predictions written by the notebooks (`video_probs.npz`); no training or GPU is needed.
+
+```bash
+python analysis/statistics_aidfuse.py --runs /path/to/MyDrive/CARR/maa/runs --pose pose_quality_video.csv --out results
+```
+
+| Output | Analysis | Paper |
+|---|---|---|
+| `primary.csv` | 12 primary comparisons with A4 for AidFuse-J and AidFuse-JB: paired bootstrap over videos (5,000 resamples), Holm–Bonferroni, hierarchical bootstrap over participants, sign test | Table 4; Tables S4, S16 |
+| `secondary_bh.csv` | comparison methods and single-frame configurations against A4, Benjamini–Hochberg | Table 3 |
+| `noninferiority.csv` | non-inferiority for subjects without aids, margins of 1, 2 and 5 points | Tables S6, S16 |
+| `control_JB.csv` | AidFuse-JB against four box-frame networks of equal cost | Table S22 |
+| `regret.csv` | mean and maximum regret over 21 settings (without the learned fusion rules) | Table S12 |
+| `gee.csv` | logistic model of a correct prediction, clustered by participant, small-sample correction | Table S13 |
+
+Bootstrap limits can differ from the paper by a few tenths of a point, and adjusted p-values depend on the number of tests that are corrected together (the paper corrects a larger family of secondary tests than this script). One result lies at its threshold: non-inferiority of AidFuse-JB on SAFER with CTR-GCN (lower bound −2.02 with 40,000 resamples, margin −2); the paper does not claim it. The primary set was fixed during the revision of the paper and is not a pre-registration. Fusion rules with learned weights are in `aidfuse/maa_rev.py`.
+
+## Tables and figures of the original submission
 
 ```bash
 cd paper
